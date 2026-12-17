@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HOMA Prime — Caixa, Estoque e Balanço</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="emblem" aria-label="Logo HOMA Prime">
+          <span class="monogram">HO</span>
+          <span class="brand-name">HOMA</span>
+          <span class="brand-sub">Prime</span>
+          <span class="brand-tagline">Estilo que constrói confiança!</span>
+        </div>
+      </div>
+
+      <nav class="menu">
+        <button class="menu-btn active" data-tab="pdv">Frente de Caixa (PDV)</button>
+        <button class="menu-btn" data-tab="estoque">Estoque</button>
+        <button class="menu-btn" data-tab="balanco">Balanço da Semana</button>
+      </nav>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <h1 id="page-title">Frente de Caixa (PDV)</h1>
+        <span id="status-api" class="badge">Conectado</span>
+      </header>
+
+      <section id="tab-pdv" class="tab-panel active pdv-grid">
+        <div class="card">
+          <div class="toolbar">
+            <input type="text" id="busca-produto" placeholder="Buscar por nome ou SKU..." />
+          </div>
+          <div id="lista-produtos-pdv" class="produtos-grid"></div>
+        </div>
+
+        <div class="card carrinho-card">
+          <h2>Carrinho de Venda</h2>
+          <div id="itens-carrinho" class="carrinho-lista"></div>
+
+          <div class="resumo-venda">
+            <div class="linha">
+              <span>Subtotal</span>
+              <strong id="subtotal-valor">R$ 0,00</strong>
+            </div>
+            <div class="linha">
+              <label for="desconto-input">Desconto (R$)</label>
+              <input type="number" id="desconto-input" min="0" step="0.01" value="0" />
+            </div>
+            <div class="linha total-linha">
+              <span>Total a Pagar</span>
+              <strong id="total-valor">R$ 0,00</strong>
+            </div>
+            <div class="linha">
+              <label for="forma-pagamento">Pagamento</label>
+              <select id="forma-pagamento">
+                <option value="PIX">PIX</option>
+                <option value="Crédito">Crédito</option>
+                <option value="Débito">Débito</option>
+                <option value="Dinheiro">Dinheiro</option>
+              </select>
+            </div>
+          </div>
+
+          <button id="btn-finalizar-venda" class="btn-gold">FINALIZAR VENDA</button>
+          <p id="mensagem-pdv" class="feedback"></p>
+        </div>
+      </section>
+
+      <section id="tab-estoque" class="tab-panel">
+        <div class="card">
+          <h2>Cadastrar Novo Produto</h2>
+          <form id="form-produto" class="form-grid">
+            <input type="text" id="prod-nome" placeholder="Nome da peça" required />
+            <input type="text" id="prod-categoria" placeholder="Categoria" required />
+            <input type="text" id="prod-sku" placeholder="SKU (ex: HP-010)" required />
+            <input type="number" id="prod-custo" placeholder="Custo (R$)" step="0.01" min="0" required />
+            <input type="number" id="prod-preco" placeholder="Preço venda (R$)" step="0.01" min="0.01" required />
+            <input type="number" id="prod-estoque" placeholder="Estoque inicial" min="0" required />
+            <button type="submit" class="btn-gold">Salvar Produto</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Controle de Estoque</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Produto</th>
+                  <th>Categoria</th>
+                  <th>Preço</th>
+                  <th>Estoque</th>
+                  <th>Repor</th>
+                </tr>
+              </thead>
+              <tbody id="tabela-estoque"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-balanco" class="tab-panel">
+        <div class="kpis-grid">
+          <div class="card kpi">
+            <span>Faturamento da Semana</span>
+            <strong id="kpi-faturamento">R$ 0,00</strong>
+          </div>
+          <div class="card kpi">
+            <span>Lucro Estimado</span>
+            <strong id="kpi-lucro">R$ 0,00</strong>
+          </div>
+          <div class="card kpi">
+            <span>Ticket Médio</span>
+            <strong id="kpi-ticket">R$ 0,00</strong>
+          </div>
+          <div class="card kpi">
+            <span>Vendas / Itens</span>
+            <strong id="kpi-contagem">0 / 0</strong>
+          </div>
+        </div>
+
+        <div class="balanco-grid">
+          <div class="card">
+            <h3>Vendas por Dia da Semana</h3>
+            <div id="grafico-dias" class="barras-semana"></div>
+          </div>
+          <div class="card">
+            <h3>Por Forma de Pagamento</h3>
+            <div id="lista-pagamentos" class="pagamentos-lista"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Últimas Vendas Registradas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Data / Hora</th>
+                  <th>Pagamento</th>
+                  <th>Itens</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody id="tabela-vendas"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
