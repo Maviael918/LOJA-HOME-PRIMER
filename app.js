@@ -236,3 +236,19 @@ document.getElementById("form-produto").addEventListener("submit", cadastrarProd
 
 carregarProdutos();
 renderCarrinho();
+
+// Interacao constante com o banco: a cada 15 segundos a tela busca
+// os dados mais recentes (estoque, produtos e, se estiver aberta, o
+// balanco), sem apagar o carrinho de quem esta vendendo. Assim, uma
+// venda feita em outro aparelho aparece aqui sozinha.
+setInterval(async () => {
+  if (document.visibilityState !== "visible") return;
+  try {
+    await carregarProdutos();
+    if (document.getElementById("tab-balanco").classList.contains("active")) {
+      await carregarBalanco();
+    }
+  } catch (e) {
+    // Sem conexao no momento: mantem os dados atuais e tenta no proximo ciclo.
+  }
+}, 15000);
