@@ -1,10 +1,31 @@
+import os
 from datetime import datetime
+
+from dotenv import load_dotenv
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, create_engine
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
-DATABASE_URL = "sqlite:///./homa_prime.db"
+load_dotenv()
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+# Sem DATABASE_URL, usa SQLite local (bom para testar no computador).
+# Com DATABASE_URL apontando para o Supabase, usa o Postgres de la.
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./homa_prime.db")
+
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+
+if DATABASE_URL.startswith("sqlite"):
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    # prepare_threshold=None: necessario para o pooler do Supabase (porta 6543)
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"prepare_threshold": None},
+        pool_pre_ping=True,
+    )
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
