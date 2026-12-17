@@ -1,10 +1,12 @@
+import base64
+import os
+import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -16,12 +18,34 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="HOMA Prime - Sistema de Caixa, Estoque e Balanço")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Login simples para uso online: defina APP_PASSWORD no ambiente
+# (e opcionalmente APP_USER). Sem APP_PASSWORD, nao pede login,
+# o que facilita testar no computador.
+APP_USER = os.getenv("APP_USER", "loja")
+APP_PASSWORD = os.getenv("APP_PASSWORD", "")
+
+
+@app.middleware("http")
+async def exigir_login(request: Request, call_next):
+    if not APP_PASSWORD:
+        return await call_next(request)
+    cabecalho = request.headers.get("authorization", "")
+    autorizado = False
+    if cabecalho.startswith("Basic "):
+        try:
+            usuario, _, senha = base64.b64decode(cabecalho[6:]).decode().partition(":")
+            autorizado = secrets.compare_digest(usuario, APP_USER) and secrets.compare_digest(
+                senha, APP_PASSWORD
+            )
+        except Exception:
+            autorizado = False
+    if not autorizado:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Login necessário."},
+            headers={"WWW-Authenticate": 'Basic realm="Loja HOMA Prime"'},
+        )
+    return await call_next(request)
 
 
 class ProdutoCreate(BaseModel):

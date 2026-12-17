@@ -25,6 +25,15 @@ uvicorn main:app --reload
 
 Depois abra http://127.0.0.1:8000 no navegador.
 
+## Colocar online
+
+O projeto ja vem preparado para deploy:
+
+- **Vercel**: importe o repositorio e cadastre as variaveis `DATABASE_URL`, `APP_USER` e `APP_PASSWORD` no painel do projeto. A configuracao esta em `vercel.json` + `api/index.py`.
+- **Render**: crie um Blueprint a partir do repositorio (`render.yaml`) e preencha `DATABASE_URL` e `APP_PASSWORD` quando ele pedir.
+
+Em producao, `APP_PASSWORD` e obrigatoria: sem ela, qualquer pessoa com o link acessa o caixa, o estoque e o balanco. Com ela, o navegador pede usuario (`APP_USER`, padrao `loja`) e senha.
+
 ## Estrutura
 
 - `main.py` — API e rotas do sistema

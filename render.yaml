@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: loja-home-prime
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_USER
+        value: loja
+      - key: APP_PASSWORD
+        sync: false
