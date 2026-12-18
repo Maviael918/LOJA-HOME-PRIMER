@@ -102,12 +102,6 @@ async def exigir_login(request: Request, call_next):
         return JSONResponse(
             status_code=401,
             content={"detail": "Login necessário."},
-            headers={
-                "X-Debug-Path": caminho,
-                "X-Debug-Headers": ",".join(sorted(request.headers.keys()))[:400],
-                "X-Debug-Original": request.headers.get("x-vercel-original-path", "-"),
-                "X-Debug-Matches": request.headers.get("x-now-route-matches", "-")[:200],
-            },
         )
 
     if not APP_PASSWORD:
@@ -129,6 +123,29 @@ async def exigir_login(request: Request, call_next):
             headers={"WWW-Authenticate": 'Basic realm="Loja HOMA Prime"'},
         )
     return await call_next(request)
+
+
+class RestaurarCaminhoOriginal:
+    """A Vercel reescreve /produtos para /api/index.py/produtos.
+
+    Este middleware (o mais externo) remove o prefixo antes do
+    roteamento, para as rotas casarem com os caminhos originais.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        prefixo = "/api/index.py"
+        if scope.get("type") == "http" and scope.get("path", "").startswith(prefixo):
+            scope = dict(scope)
+            caminho = scope["path"][len(prefixo):] or "/"
+            scope["path"] = caminho
+            scope["raw_path"] = caminho.encode()
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(RestaurarCaminhoOriginal)
 
 
 class ProdutoCreate(BaseModel):
