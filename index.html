@@ -17,6 +17,7 @@
       <input type="password" id="login-senha" autocomplete="current-password" required />
       <button type="submit" id="btn-login" class="btn-gold">Entrar</button>
       <p id="mensagem-login" class="feedback erro"></p>
+      <p class="creditos">Desenvolvido por <strong>MVLSYSTEM</strong><br />Engenheiro de Software Maviael Ananias</p>
     </form>
   </div>
 
@@ -36,6 +37,8 @@
         <button class="menu-btn" data-tab="estoque">Estoque</button>
         <button class="menu-btn" data-tab="balanco">Balanço da Semana</button>
       </nav>
+
+      <p class="creditos">Desenvolvido por <strong>MVLSYSTEM</strong><br />Engenheiro de Software<br />Maviael Ananias</p>
     </aside>
 
     <main class="content">
@@ -66,8 +69,18 @@
               <strong id="subtotal-valor">R$ 0,00</strong>
             </div>
             <div class="linha">
-              <label for="desconto-input">Desconto (R$)</label>
-              <input type="number" id="desconto-input" min="0" step="0.01" value="0" />
+              <label for="desconto-input">Desconto</label>
+              <div class="desconto-campos">
+                <input type="number" id="desconto-input" min="0" step="0.01" value="0" />
+                <select id="desconto-tipo" aria-label="Tipo de desconto">
+                  <option value="valor">R$</option>
+                  <option value="porcentagem">%</option>
+                </select>
+              </div>
+            </div>
+            <div class="linha desconto-aplicado" id="desconto-aplicado-linha" hidden>
+              <span>Desconto aplicado</span>
+              <strong id="desconto-aplicado-valor">- R$ 0,00</strong>
             </div>
             <div class="linha total-linha">
               <span>Total a Pagar</span>

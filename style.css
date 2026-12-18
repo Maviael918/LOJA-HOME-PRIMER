@@ -156,11 +156,32 @@ body {
 .linha input,
 .linha select {
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 14px 16px;
+  font-size: 1.15rem;
+  border-radius: 10px;
   border: 1px solid #333;
   background: var(--panel-2);
   color: var(--text);
+}
+
+.creditos {
+  margin-top: auto;
+  padding-top: 24px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--muted, #aaa);
+  text-align: center;
+}
+
+.creditos strong {
+  color: var(--gold-light);
+  letter-spacing: 0.08em;
+}
+
+.login-card .creditos {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .produtos-grid {
@@ -240,9 +261,29 @@ body {
 .resumo-venda {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   border-top: 1px solid var(--border);
-  padding-top: 14px;
+  padding-top: 18px;
+  font-size: 1.15rem;
+}
+
+.resumo-venda strong {
+  font-size: 1.3rem;
+}
+
+.desconto-campos {
+  display: flex;
+  gap: 8px;
+  max-width: 230px;
+  flex: 1;
+}
+
+.desconto-campos select {
+  max-width: 84px;
+}
+
+.desconto-aplicado {
+  color: var(--ok);
 }
 
 .linha {
@@ -254,12 +295,16 @@ body {
 
 .linha input,
 .linha select {
-  max-width: 160px;
+  max-width: 190px;
 }
 
 .total-linha {
-  font-size: 1.2rem;
+  font-size: 1.45rem;
   color: var(--gold-light);
+}
+
+.total-linha strong {
+  font-size: 1.7rem;
 }
 
 .btn-gold {

@@ -263,12 +263,22 @@ function renderCarrinho() {
   atualizarTotais();
 }
 
+function descontoEmReais(subtotal) {
+  const valor = Math.max(0, Number(document.getElementById("desconto-input").value) || 0);
+  const tipo = document.getElementById("desconto-tipo").value;
+  const desconto = tipo === "porcentagem" ? (subtotal * Math.min(valor, 100)) / 100 : valor;
+  return Math.min(desconto, subtotal);
+}
+
 function atualizarTotais() {
   const subtotal = carrinho.reduce((acc, i) => acc + i.preco_venda * i.quantidade, 0);
-  const desconto = Math.max(0, Number(document.getElementById("desconto-input").value) || 0);
+  const desconto = descontoEmReais(subtotal);
   const total = Math.max(0, subtotal - desconto);
   document.getElementById("subtotal-valor").textContent = fmtBRL(subtotal);
   document.getElementById("total-valor").textContent = fmtBRL(total);
+  const linha = document.getElementById("desconto-aplicado-linha");
+  linha.hidden = desconto <= 0;
+  document.getElementById("desconto-aplicado-valor").textContent = `- ${fmtBRL(desconto)}`;
 }
 
 async function finalizarVenda() {
@@ -282,7 +292,9 @@ async function finalizarVenda() {
 
   const payload = {
     forma_pagamento: document.getElementById("forma-pagamento").value,
-    desconto: Math.max(0, Number(document.getElementById("desconto-input").value) || 0),
+    desconto: descontoEmReais(
+      carrinho.reduce((acc, i) => acc + i.preco_venda * i.quantidade, 0)
+    ),
     itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
   };
 
@@ -413,6 +425,7 @@ document.querySelectorAll(".menu-btn").forEach((btn) => {
 });
 document.getElementById("busca-produto").addEventListener("input", renderCatalogo);
 document.getElementById("desconto-input").addEventListener("input", atualizarTotais);
+document.getElementById("desconto-tipo").addEventListener("change", atualizarTotais);
 document.getElementById("btn-finalizar-venda").addEventListener("click", finalizarVenda);
 document.getElementById("form-produto").addEventListener("submit", cadastrarProduto);
 document.getElementById("form-login").addEventListener("submit", fazerLogin);
