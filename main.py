@@ -19,7 +19,10 @@ from database import Base, ItemVenda, Produto, SessionLocal, Venda, engine, get_
 
 BASE_DIR = Path(__file__).resolve().parent
 
-Base.metadata.create_all(bind=engine)
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as exc:  # banco inacessivel nao deve derrubar a funcao inteira
+    print(f"AVISO: falha ao conectar no banco na inicializacao: {type(exc).__name__}: {exc}")
 
 app = FastAPI(title="HOMA Prime - Sistema de Caixa, Estoque e Balanço")
 
@@ -167,6 +170,8 @@ def on_startup():
     db = SessionLocal()
     try:
         seed_produtos_iniciais(db)
+    except Exception as exc:
+        print(f"AVISO: falha no seed inicial: {type(exc).__name__}: {exc}")
     finally:
         db.close()
 
