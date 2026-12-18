@@ -106,7 +106,7 @@
 
       <section id="tab-estoque" class="tab-panel">
         <div class="card">
-          <h2>Cadastrar Novo Produto</h2>
+          <h2 id="form-produto-titulo">Cadastrar Novo Produto</h2>
           <form id="form-produto" class="form-grid">
             <input type="text" id="prod-nome" placeholder="Nome da peça" required />
             <input type="text" id="prod-categoria" placeholder="Categoria" required />
@@ -114,12 +114,16 @@
             <input type="number" id="prod-custo" placeholder="Custo (R$)" step="0.01" min="0" required />
             <input type="number" id="prod-preco" placeholder="Preço venda (R$)" step="0.01" min="0.01" required />
             <input type="number" id="prod-estoque" placeholder="Estoque inicial" min="0" required />
-            <button type="submit" class="btn-gold">Salvar Produto</button>
+            <button type="submit" id="btn-salvar-produto" class="btn-gold">Salvar Produto</button>
+            <button type="button" id="btn-cancelar-edicao" class="btn-small" hidden>Cancelar edição</button>
           </form>
         </div>
 
         <div class="card">
-          <h2>Controle de Estoque</h2>
+          <div class="baixar-balanco">
+            <h2>Controle de Estoque</h2>
+            <button id="btn-apagar-todos" class="btn-small btn-excluir">Apagar todos os produtos</button>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>

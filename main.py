@@ -209,15 +209,8 @@ def seed_produtos_iniciais(db: Session):
     db.commit()
 
 
-@app.on_event("startup")
-def on_startup():
-    db = SessionLocal()
-    try:
-        seed_produtos_iniciais(db)
-    except Exception as exc:
-        print(f"AVISO: falha no seed inicial: {type(exc).__name__}: {exc}")
-    finally:
-        db.close()
+# Sem seed automatico: se o dono apagar todos os produtos para comecar
+# do zero, o sistema nao recria os produtos de exemplo.
 
 
 @app.get("/")
@@ -289,16 +282,45 @@ def repor_estoque(produto_id: int, entrada: ReposicaoInput, db: Session = Depend
     return produto
 
 
+@app.put("/produtos/{produto_id}")
+def editar_produto(produto_id: int, dados: ProdutoCreate, db: Session = Depends(get_db)):
+    produto = db.query(Produto).filter(Produto.id == produto_id).first()
+    if not produto:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    outro = (
+        db.query(Produto)
+        .filter(Produto.sku == dados.sku, Produto.id != produto_id)
+        .first()
+    )
+    if outro:
+        raise HTTPException(status_code=400, detail="SKU já cadastrado em outro produto.")
+    for campo, valor in dados.model_dump().items():
+        setattr(produto, campo, valor)
+    db.commit()
+    db.refresh(produto)
+    return produto
+
+
+@app.delete("/produtos")
+def excluir_todos_produtos(db: Session = Depends(get_db)):
+    # Comecar do zero: apaga todos os produtos (e os itens de venda ligados
+    # a eles). As vendas em si, com seus totais, continuam no balanco.
+    db.query(ItemVenda).delete(synchronize_session=False)
+    total = db.query(Produto).delete(synchronize_session=False)
+    db.commit()
+    return {"ok": True, "apagados": total}
+
+
 @app.delete("/produtos/{produto_id}")
 def excluir_produto(produto_id: int, db: Session = Depends(get_db)):
     produto = db.query(Produto).filter(Produto.id == produto_id).first()
     if not produto:
         raise HTTPException(status_code=404, detail="Produto não encontrado.")
-    if db.query(ItemVenda).filter(ItemVenda.produto_id == produto_id).first():
-        raise HTTPException(
-            status_code=409,
-            detail="Este produto já tem vendas registradas e não pode ser excluído, para não apagar o histórico do balanço.",
-        )
+    # O dono pode apagar qualquer produto, mesmo com vendas: os itens
+    # ligados saem junto, mas a venda e seu total ficam no historico.
+    db.query(ItemVenda).filter(ItemVenda.produto_id == produto_id).delete(
+        synchronize_session=False
+    )
     db.delete(produto)
     db.commit()
     return {"ok": True}

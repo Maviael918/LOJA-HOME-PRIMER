@@ -488,7 +488,7 @@ function renderEstoque() {
   tbody.innerHTML = produtos
     .map((p) => {
       const baixo = p.estoque_atual <= p.estoque_minimo;
-      return `<tr><td>${p.sku}</td><td>${p.nome}</td><td>${p.categoria}</td><td>${fmtBRL(p.preco_venda)}</td><td class="${baixo ? "baixo-estoque" : ""}">${p.estoque_atual}</td><td><button class="btn-small" onclick="reporItem(${p.id})">+5 un</button> <button class="btn-small btn-excluir" onclick="excluirProduto(${p.id})">Excluir</button></td></tr>`;
+      return `<tr><td>${p.sku}</td><td>${p.nome}</td><td>${p.categoria}</td><td>${fmtBRL(p.preco_venda)}</td><td class="${baixo ? "baixo-estoque" : ""}">${p.estoque_atual}</td><td><button class="btn-small" onclick="reporItem(${p.id})">+5 un</button> <button class="btn-small" onclick="editarProduto(${p.id})">Editar</button> <button class="btn-small btn-excluir" onclick="excluirProduto(${p.id})">Excluir</button></td></tr>`;
     })
     .join("");
 }
@@ -519,6 +519,58 @@ async function excluirProduto(id) {
   await carregarProdutos();
 }
 
+let produtoEditandoId = null;
+
+function editarProduto(id) {
+  const p = produtos.find((x) => x.id === id);
+  if (!p) return;
+  produtoEditandoId = id;
+  document.getElementById("prod-nome").value = p.nome;
+  document.getElementById("prod-categoria").value = p.categoria;
+  document.getElementById("prod-sku").value = p.sku;
+  document.getElementById("prod-custo").value = p.custo;
+  document.getElementById("prod-preco").value = p.preco_venda;
+  document.getElementById("prod-estoque").value = p.estoque_atual;
+  document.getElementById("form-produto-titulo").textContent = `Editando: ${p.nome}`;
+  document.getElementById("btn-salvar-produto").textContent = "Salvar alterações";
+  document.getElementById("btn-cancelar-edicao").hidden = false;
+  document.getElementById("form-produto").scrollIntoView({ behavior: "smooth" });
+}
+
+function cancelarEdicao() {
+  produtoEditandoId = null;
+  document.getElementById("form-produto").reset();
+  document.getElementById("form-produto-titulo").textContent = "Cadastrar Novo Produto";
+  document.getElementById("btn-salvar-produto").textContent = "Salvar Produto";
+  document.getElementById("btn-cancelar-edicao").hidden = true;
+}
+
+async function apagarTodosProdutos() {
+  if (!produtos.length) {
+    alert("Não há produtos cadastrados.");
+    return;
+  }
+  if (
+    !confirm(
+      `Apagar TODOS os ${produtos.length} produtos do sistema para começar do zero? Essa ação não tem volta.`
+    )
+  )
+    return;
+  if (!confirm("Tem certeza mesmo? Todos os produtos serão apagados.")) return;
+  const res = await apiFetch("/produtos", { method: "DELETE" });
+  if (!res.ok) {
+    somErro();
+    alert("Não foi possível apagar os produtos.");
+    return;
+  }
+  somSucesso();
+  carrinho = [];
+  cancelarEdicao();
+  renderCarrinho();
+  await carregarProdutos();
+  alert("Todos os produtos foram apagados. Agora é só cadastrar do zero.");
+}
+
 async function cadastrarProduto(e) {
   e.preventDefault();
   const payload = {
@@ -531,19 +583,20 @@ async function cadastrarProduto(e) {
     estoque_minimo: 3,
   };
 
-  const res = await apiFetch("/produtos", {
-    method: "POST",
+  const editando = produtoEditandoId !== null;
+  const res = await apiFetch(editando ? `/produtos/${produtoEditandoId}` : "/produtos", {
+    method: editando ? "PUT" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
   if (res.ok) {
     somSucesso();
-    e.target.reset();
+    cancelarEdicao();
     await carregarProdutos();
   } else {
     somErro();
     const erro = await res.json().catch(() => ({}));
-    alert(erro.detail || "Não foi possível cadastrar o produto.");
+    alert(erro.detail || "Não foi possível salvar o produto.");
   }
 }
 
@@ -600,6 +653,8 @@ document.getElementById("desconto-input").addEventListener("input", atualizarTot
 document.getElementById("desconto-tipo").addEventListener("change", atualizarTotais);
 document.getElementById("btn-finalizar-venda").addEventListener("click", finalizarVenda);
 document.getElementById("form-produto").addEventListener("submit", cadastrarProduto);
+document.getElementById("btn-cancelar-edicao").addEventListener("click", cancelarEdicao);
+document.getElementById("btn-apagar-todos").addEventListener("click", apagarTodosProdutos);
 document.getElementById("form-login").addEventListener("submit", fazerLogin);
 document.getElementById("btn-sair").addEventListener("click", fazerLogout);
 document.getElementById("btn-balanco-pdf").addEventListener("click", () => baixarBalancoDia("pdf"));
