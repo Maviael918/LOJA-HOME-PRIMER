@@ -489,6 +489,8 @@ document.getElementById("btn-finalizar-venda").addEventListener("click", finaliz
 document.getElementById("form-produto").addEventListener("submit", cadastrarProduto);
 document.getElementById("form-login").addEventListener("submit", fazerLogin);
 document.getElementById("btn-sair").addEventListener("click", fazerLogout);
+document.getElementById("btn-balanco-pdf").addEventListener("click", () => baixarBalancoDia("pdf"));
+document.getElementById("btn-balanco-jpeg").addEventListener("click", () => baixarBalancoDia("jpeg"));
 
 async function iniciar() {
   renderCarrinho();
@@ -505,6 +507,169 @@ async function iniciar() {
   }
   esconderLogin();
   await carregarProdutos();
+}
+
+// ---- Balanco do dia em PDF / JPEG (gerado no navegador) ----
+async function baixarBalancoDia(formato) {
+  const res = await apiFetch("/balanco/diario");
+  if (!res.ok) {
+    somErro();
+    alert("Não foi possível gerar o balanço do dia.");
+    return;
+  }
+  const b = await res.json();
+  const canvas = desenharBalancoDia(b);
+  const nome = `balanco-${b.data.replaceAll("/", "-")}`;
+  if (formato === "jpeg") {
+    canvas.toBlob((blob) => baixarArquivo(blob, `${nome}.jpg`), "image/jpeg", 0.92);
+  } else {
+    canvas.toBlob(
+      async (blob) => {
+        const jpeg = new Uint8Array(await blob.arrayBuffer());
+        baixarArquivo(gerarPdfComJpeg(jpeg, canvas.width, canvas.height), `${nome}.pdf`);
+      },
+      "image/jpeg",
+      0.92
+    );
+  }
+  somSucesso();
+}
+
+function baixarArquivo(blob, nome) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function desenharBalancoDia(b) {
+  const largura = 900;
+  const linhasVendas = b.vendas.reduce((acc, v) => acc + 1 + v.itens.length, 0);
+  const altura = 560 + Math.max(linhasVendas, 1) * 34 + 120;
+  const canvas = document.createElement("canvas");
+  canvas.width = largura;
+  canvas.height = altura;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#121212";
+  ctx.fillRect(0, 0, largura, altura);
+  ctx.strokeStyle = "#d4af37";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, largura - 28, altura - 28);
+
+  let y = 84;
+  const texto = (t, x, fonte, cor, alinhamento = "left") => {
+    ctx.font = fonte;
+    ctx.fillStyle = cor;
+    ctx.textAlign = alinhamento;
+    ctx.fillText(t, x, y);
+  };
+  texto("HOMA Prime", largura / 2, "bold 52px Arial", "#f0d98c", "center");
+  y += 46;
+  texto(`Balanço do Dia — ${b.data}`, largura / 2, "bold 34px Arial", "#ffffff", "center");
+  y += 64;
+
+  const resumo = [
+    ["Faturamento do dia", fmtBRL(b.faturamento_total)],
+    ["Lucro estimado", fmtBRL(b.lucro_estimado)],
+    ["Vendas / itens vendidos", `${b.total_vendas} / ${b.itens_vendidos}`],
+    ["Ticket médio", fmtBRL(b.ticket_medio)],
+    ["Descontos dados", fmtBRL(b.descontos_total)],
+  ];
+  for (const [rotulo, valor] of resumo) {
+    texto(rotulo, 70, "28px Arial", "#cccccc");
+    texto(valor, largura - 70, "bold 30px Arial", "#f0d98c", "right");
+    y += 44;
+  }
+  y += 10;
+  texto("Por forma de pagamento", 70, "bold 30px Arial", "#ffffff");
+  y += 42;
+  for (const [forma, valor] of Object.entries(b.por_forma_pagamento)) {
+    texto(forma, 70, "26px Arial", "#cccccc");
+    texto(fmtBRL(valor), largura - 70, "26px Arial", "#ffffff", "right");
+    y += 38;
+  }
+  y += 16;
+  texto("Vendas do dia", 70, "bold 30px Arial", "#ffffff");
+  y += 42;
+  if (!b.vendas.length) {
+    texto("Nenhuma venda registrada hoje.", 70, "26px Arial", "#cccccc");
+    y += 38;
+  }
+  for (const v of b.vendas) {
+    texto(
+      `#${v.id} às ${v.hora} — ${v.forma_pagamento}`,
+      70,
+      "bold 26px Arial",
+      "#f0d98c"
+    );
+    texto(fmtBRL(v.total), largura - 70, "bold 26px Arial", "#ffffff", "right");
+    y += 34;
+    for (const i of v.itens) {
+      texto(
+        `   ${i.quantidade}x ${i.nome}`,
+        70,
+        "24px Arial",
+        "#bbbbbb"
+      );
+      texto(fmtBRL(i.preco_unitario * i.quantidade), largura - 70, "24px Arial", "#bbbbbb", "right");
+      y += 34;
+    }
+  }
+  y += 26;
+  texto(
+    "Desenvolvido por MVLSYSTEM — Engenheiro de Software Maviael Ananias",
+    largura / 2,
+    "22px Arial",
+    "#999999",
+    "center"
+  );
+  return canvas;
+}
+
+// PDF simples de uma pagina com a imagem JPEG do balanco.
+function gerarPdfComJpeg(jpeg, larguraPx, alturaPx) {
+  const larguraPt = 595;
+  const alturaPt = Math.round((alturaPx / larguraPx) * larguraPt);
+  const partes = [];
+  const offsets = [];
+  let tamanho = 0;
+  const add = (dados) => {
+    const bytes = typeof dados === "string" ? new TextEncoder().encode(dados) : dados;
+    partes.push(bytes);
+    tamanho += bytes.length;
+  };
+  const objeto = (num, conteudo) => {
+    offsets[num] = tamanho;
+    add(`${num} 0 obj\n`);
+    if (typeof conteudo === "function") conteudo();
+    else add(conteudo);
+    add("\nendobj\n");
+  };
+  add("%PDF-1.4\n");
+  objeto(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  objeto(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  objeto(
+    3,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${larguraPt} ${alturaPt}] /Resources << /XObject << /Img 4 0 R >> >> /Contents 5 0 R >>`
+  );
+  objeto(4, () => {
+    add(
+      `<< /Type /XObject /Subtype /Image /Width ${larguraPx} /Height ${alturaPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`
+    );
+    add(jpeg);
+    add("\nendstream");
+  });
+  const conteudo = `q ${larguraPt} 0 0 ${alturaPt} 0 0 cm /Img Do Q`;
+  objeto(5, `<< /Length ${conteudo.length} >>\nstream\n${conteudo}\nendstream`);
+  const xref = tamanho;
+  add(`xref\n0 6\n0000000000 65535 f \n`);
+  for (let i = 1; i <= 5; i++) {
+    add(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  add(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(partes, { type: "application/pdf" });
 }
 
 iniciar();

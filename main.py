@@ -380,3 +380,66 @@ def balanco_semanal(db: Session = Depends(get_db)):
         "por_forma_pagamento": por_pagamento,
         "por_dia": por_dia,
     }
+
+
+@app.get("/balanco/diario")
+def balanco_diario(db: Session = Depends(get_db)):
+    # Dia no fuso da loja (America/Recife, UTC-3). O servidor roda em UTC
+    # e data_hora e gravado em UTC, entao convertemos os limites do dia.
+    agora_recife = datetime.utcnow() - timedelta(hours=3)
+    inicio_recife = agora_recife.replace(hour=0, minute=0, second=0, microsecond=0)
+    inicio_utc = inicio_recife + timedelta(hours=3)
+    fim_utc = inicio_utc + timedelta(days=1)
+
+    vendas = (
+        db.query(Venda)
+        .filter(Venda.data_hora >= inicio_utc, Venda.data_hora < fim_utc)
+        .order_by(Venda.data_hora)
+        .all()
+    )
+    produtos = {p.id: p for p in db.query(Produto).all()}
+
+    faturamento = sum(v.total for v in vendas)
+    descontos = sum(v.desconto for v in vendas)
+    itens_vendidos = sum(i.quantidade for v in vendas for i in v.itens)
+    por_pagamento = {"PIX": 0.0, "Crédito": 0.0, "Débito": 0.0, "Dinheiro": 0.0}
+    lucro_bruto = 0.0
+    lista = []
+    for v in vendas:
+        por_pagamento[v.forma_pagamento] = round(
+            por_pagamento.get(v.forma_pagamento, 0.0) + v.total, 2
+        )
+        itens = []
+        for i in v.itens:
+            prod = produtos.get(i.produto_id)
+            custo = prod.custo if prod else 0.0
+            lucro_bruto += (i.preco_unitario - custo) * i.quantidade
+            itens.append(
+                {
+                    "nome": prod.nome if prod else f"Produto {i.produto_id}",
+                    "quantidade": i.quantidade,
+                    "preco_unitario": round(i.preco_unitario, 2),
+                }
+            )
+        lista.append(
+            {
+                "id": v.id,
+                "hora": (v.data_hora - timedelta(hours=3)).strftime("%H:%M"),
+                "forma_pagamento": v.forma_pagamento,
+                "desconto": round(v.desconto, 2),
+                "total": round(v.total, 2),
+                "itens": itens,
+            }
+        )
+
+    return {
+        "data": inicio_recife.strftime("%d/%m/%Y"),
+        "total_vendas": len(vendas),
+        "itens_vendidos": itens_vendidos,
+        "faturamento_total": round(faturamento, 2),
+        "descontos_total": round(descontos, 2),
+        "ticket_medio": round(faturamento / len(vendas), 2) if vendas else 0.0,
+        "lucro_estimado": round(lucro_bruto - descontos, 2),
+        "por_forma_pagamento": por_pagamento,
+        "vendas": lista,
+    }

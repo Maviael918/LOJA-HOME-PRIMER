@@ -496,3 +496,22 @@ th, td {
     grid-template-columns: 1fr;
   }
 }
+
+.baixar-balanco {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.baixar-balanco h3 {
+  margin: 0 0 4px;
+}
+
+.baixar-acoes {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
