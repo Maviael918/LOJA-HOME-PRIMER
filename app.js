@@ -169,6 +169,55 @@ async function fazerLogout() {
 const fmtBRL = (v) =>
   Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+// Sons de confirmacao gerados no proprio navegador (sem arquivo de audio).
+let audioCtx = null;
+function tocarNotas(notas) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const inicio = audioCtx.currentTime;
+    notas.forEach(({ freq, tempo, duracao, tipo = "sine", volume = 0.18 }) => {
+      const osc = audioCtx.createOscillator();
+      const ganho = audioCtx.createGain();
+      osc.type = tipo;
+      osc.frequency.value = freq;
+      ganho.gain.setValueAtTime(volume, inicio + tempo);
+      ganho.gain.exponentialRampToValueAtTime(0.001, inicio + tempo + duracao);
+      osc.connect(ganho).connect(audioCtx.destination);
+      osc.start(inicio + tempo);
+      osc.stop(inicio + tempo + duracao);
+    });
+  } catch (e) {
+    // Sem audio disponivel: segue o fluxo normalmente.
+  }
+}
+
+// Venda concluida: "cha-ching" de caixa registradora.
+function somVenda() {
+  tocarNotas([
+    { freq: 1568, tempo: 0, duracao: 0.12, tipo: "square", volume: 0.08 },
+    { freq: 2093, tempo: 0.09, duracao: 0.14, tipo: "square", volume: 0.08 },
+    { freq: 2637, tempo: 0.18, duracao: 0.35, volume: 0.16 },
+    { freq: 3136, tempo: 0.26, duracao: 0.45, volume: 0.12 },
+  ]);
+}
+
+// Produto criado / acao concluida: ding de confirmacao.
+function somSucesso() {
+  tocarNotas([
+    { freq: 1047, tempo: 0, duracao: 0.15 },
+    { freq: 1568, tempo: 0.12, duracao: 0.3 },
+  ]);
+}
+
+// Erro: bip grave de alerta.
+function somErro() {
+  tocarNotas([
+    { freq: 220, tempo: 0, duracao: 0.18, tipo: "square", volume: 0.1 },
+    { freq: 185, tempo: 0.16, duracao: 0.25, tipo: "square", volume: 0.1 },
+  ]);
+}
+
 function trocarAba(tabName) {
   document.querySelectorAll(".menu-btn").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tabName)
@@ -218,6 +267,7 @@ function renderCatalogo() {
 function adicionarAoCarrinho(produtoId) {
   const prod = produtos.find((p) => p.id === produtoId);
   if (!prod || prod.estoque_atual <= 0) return;
+  tocarNotas([{ freq: 1800, tempo: 0, duracao: 0.08, tipo: "square", volume: 0.06 }]);
 
   const existente = carrinho.find((item) => item.produto_id === produtoId);
   if (existente) {
@@ -306,10 +356,12 @@ async function finalizarVenda() {
   const data = await res.json();
 
   if (!res.ok) {
+    somErro();
     msg.classList.add("erro");
     msg.textContent = data.detail || "Erro ao registrar venda.";
     return;
   }
+  somVenda();
 
   carrinho = [];
   document.getElementById("desconto-input").value = "0";
@@ -343,10 +395,12 @@ async function excluirProduto(id) {
   if (!confirm(`Excluir "${nome}" do estoque? Essa ação não tem volta.`)) return;
   const res = await apiFetch(`/produtos/${id}`, { method: "DELETE" });
   if (!res.ok) {
+    somErro();
     const erro = await res.json().catch(() => ({}));
     alert(erro.detail || "Não foi possível excluir o produto.");
     return;
   }
+  somSucesso();
   carrinho = carrinho.filter((item) => item.produto_id !== id);
   renderCarrinho();
   await carregarProdutos();
@@ -370,8 +424,13 @@ async function cadastrarProduto(e) {
     body: JSON.stringify(payload),
   });
   if (res.ok) {
+    somSucesso();
     e.target.reset();
     await carregarProdutos();
+  } else {
+    somErro();
+    const erro = await res.json().catch(() => ({}));
+    alert(erro.detail || "Não foi possível cadastrar o produto.");
   }
 }
 
