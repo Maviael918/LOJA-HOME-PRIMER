@@ -72,6 +72,9 @@ class Venda(Base):
     subtotal = Column(Float, nullable=False)
     desconto = Column(Float, default=0.0, nullable=False)
     total = Column(Float, nullable=False)
+    # Identificador gerado no aparelho para vendas offline: evita duplicar
+    # a venda se a sincronizacao tentar enviar de novo.
+    client_id = Column(String, unique=True, index=True, nullable=True)
     itens = relationship("ItemVenda", back_populates="venda", cascade="all, delete-orphan")
 
 

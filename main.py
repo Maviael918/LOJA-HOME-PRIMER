@@ -6,9 +6,9 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -21,6 +21,16 @@ BASE_DIR = Path(__file__).resolve().parent
 
 try:
     Base.metadata.create_all(bind=engine)
+    # Migracao leve: coluna client_id (vendas offline) em bancos antigos.
+    from sqlalchemy import inspect, text
+
+    _colunas = {c["name"] for c in inspect(engine).get_columns("vendas")}
+    if "client_id" not in _colunas:
+        with engine.begin() as _conn:
+            _conn.execute(text("ALTER TABLE vendas ADD COLUMN client_id VARCHAR"))
+            _conn.execute(
+                text("CREATE UNIQUE INDEX IF NOT EXISTS ix_vendas_client_id ON vendas (client_id)")
+            )
 except Exception as exc:  # banco inacessivel nao deve derrubar a funcao inteira
     print(f"AVISO: falha ao conectar no banco na inicializacao: {type(exc).__name__}: {exc}")
 
@@ -43,7 +53,15 @@ SUPABASE_AUTH_ATIVO = bool(SUPABASE_URL and SUPABASE_ANON_KEY)
 # Rotas que nao exigem token quando o Supabase Auth esta ativo:
 # a interface e os arquivos dela precisam carregar para a tela de
 # login aparecer. Todo o resto (API) exige Bearer token valido.
-ROTAS_PUBLICAS = {"/", "/style.css", "/app.js", "/auth/config", "/favicon.ico"}
+ROTAS_PUBLICAS = {
+    "/",
+    "/style.css",
+    "/app.js",
+    "/sw.js",
+    "/manifest.webmanifest",
+    "/auth/config",
+    "/favicon.ico",
+}
 
 # Cache simples de tokens ja validados (hash do token -> instante em
 # que a validacao expira), para nao chamar o Supabase a cada request
@@ -171,6 +189,9 @@ class VendaCreate(BaseModel):
     forma_pagamento: str
     desconto: float = 0.0
     itens: List[ItemVendaInput]
+    # Preenchidos quando a venda foi feita offline e sincronizada depois.
+    client_id: Optional[str] = None
+    data_hora: Optional[datetime] = None
 
 
 def seed_produtos_iniciais(db: Session):
@@ -212,6 +233,18 @@ def servir_css():
 @app.get("/app.js")
 def servir_js():
     return FileResponse(BASE_DIR / "app.js")
+
+
+@app.get("/sw.js")
+def servir_sw():
+    return FileResponse(BASE_DIR / "sw.js", media_type="application/javascript")
+
+
+@app.get("/manifest.webmanifest")
+def servir_manifest():
+    return FileResponse(
+        BASE_DIR / "manifest.webmanifest", media_type="application/manifest+json"
+    )
 
 
 @app.get("/auth/config")
@@ -302,6 +335,17 @@ def registrar_venda(dados: VendaCreate, db: Session = Depends(get_db)):
     if not dados.itens:
         raise HTTPException(status_code=400, detail="Adicione ao menos um item ao carrinho.")
 
+    # Venda offline ja sincronizada antes: devolve a existente, sem duplicar.
+    if dados.client_id:
+        existente = db.query(Venda).filter(Venda.client_id == dados.client_id).first()
+        if existente:
+            return {
+                "id": existente.id,
+                "total": round(existente.total, 2),
+                "forma_pagamento": existente.forma_pagamento,
+                "duplicada": True,
+            }
+
     subtotal = 0.0
     itens_criados = []
 
@@ -311,7 +355,9 @@ def registrar_venda(dados: VendaCreate, db: Session = Depends(get_db)):
         produto = db.query(Produto).filter(Produto.id == item.produto_id).first()
         if not produto:
             raise HTTPException(status_code=404, detail=f"Produto {item.produto_id} não encontrado.")
-        if produto.estoque_atual < item.quantidade:
+        # Venda offline ja aconteceu na loja: registra mesmo se o estoque
+        # online nao alcancar (pode ficar negativo, sinal de repor).
+        if not dados.client_id and produto.estoque_atual < item.quantidade:
             raise HTTPException(
                 status_code=400,
                 detail=f"Estoque insuficiente para {produto.nome} (disponível: {produto.estoque_atual}).",
@@ -332,8 +378,15 @@ def registrar_venda(dados: VendaCreate, db: Session = Depends(get_db)):
         subtotal=subtotal,
         desconto=max(0.0, dados.desconto),
         total=total,
+        client_id=dados.client_id,
         itens=itens_criados,
     )
+    if dados.data_hora:
+        # Guarda em UTC (padrao do servidor), mesmo vindo do aparelho.
+        dh = dados.data_hora
+        if dh.tzinfo is not None:
+            dh = dh.astimezone(timezone.utc).replace(tzinfo=None)
+        venda.data_hora = dh
     db.add(venda)
     db.commit()
     db.refresh(venda)

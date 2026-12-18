@@ -1,6 +1,84 @@
 let produtos = [];
 let carrinho = [];
 
+// ---- Modo offline -------------------------------------------------------
+// Produtos ficam guardados no aparelho e vendas sem internet entram numa
+// fila local; quando a conexao volta, a fila e enviada sozinha (o backend
+// usa client_id para nunca duplicar uma venda).
+const CHAVE_PRODUTOS_CACHE = "homa-prime-produtos";
+const CHAVE_FILA_VENDAS = "homa-prime-fila-vendas";
+let sincronizando = false;
+
+function filaVendas() {
+  try {
+    return JSON.parse(localStorage.getItem(CHAVE_FILA_VENDAS) || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+
+function salvarFilaVendas(fila) {
+  localStorage.setItem(CHAVE_FILA_VENDAS, JSON.stringify(fila));
+  atualizarStatusConexao();
+}
+
+function atualizarStatusConexao() {
+  const el = document.getElementById("status-api");
+  if (!el) return;
+  const pendentes = filaVendas().length;
+  if (!navigator.onLine) {
+    el.textContent = pendentes
+      ? `Offline • ${pendentes} venda(s) aguardando`
+      : "Offline";
+  } else if (pendentes) {
+    el.textContent = `Sincronizando ${pendentes} venda(s)...`;
+  } else {
+    el.textContent = "Conectado";
+  }
+}
+
+async function sincronizarVendasOffline() {
+  if (sincronizando || !navigator.onLine) return;
+  let fila = filaVendas();
+  if (!fila.length) {
+    atualizarStatusConexao();
+    return;
+  }
+  sincronizando = true;
+  atualizarStatusConexao();
+  try {
+    while (fila.length) {
+      const res = await apiFetch("/vendas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(fila[0]),
+      });
+      if (!res.ok) break; // tenta de novo no proximo ciclo
+      fila = fila.slice(1);
+      salvarFilaVendas(fila);
+    }
+    if (!fila.length) {
+      await carregarProdutos();
+      somSucesso();
+    }
+  } catch (e) {
+    // Continua offline: a fila fica guardada para a proxima tentativa.
+  } finally {
+    sincronizando = false;
+    atualizarStatusConexao();
+  }
+}
+
+window.addEventListener("online", () => {
+  atualizarStatusConexao();
+  sincronizarVendasOffline();
+});
+window.addEventListener("offline", atualizarStatusConexao);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
 // ---- Login via Supabase Auth -------------------------------------------
 // Se o backend tiver SUPABASE_URL/SUPABASE_ANON_KEY, /auth/config devolve
 // os valores (publicos) e a tela de login aparece. Sem isso, o sistema
@@ -239,11 +317,22 @@ function trocarAba(tabName) {
 }
 
 async function carregarProdutos() {
-  const res = await apiFetch("/produtos");
-  if (!res.ok) return; // 401 ja volta para a tela de login no apiFetch
-  produtos = await res.json();
+  try {
+    const res = await apiFetch("/produtos");
+    if (!res.ok) return; // 401 ja volta para a tela de login no apiFetch
+    produtos = await res.json();
+    localStorage.setItem(CHAVE_PRODUTOS_CACHE, JSON.stringify(produtos));
+  } catch (e) {
+    // Sem internet: usa os produtos guardados no aparelho.
+    try {
+      produtos = JSON.parse(localStorage.getItem(CHAVE_PRODUTOS_CACHE) || "[]");
+    } catch (erro) {
+      produtos = [];
+    }
+  }
   renderCatalogo();
   renderEstoque();
+  atualizarStatusConexao();
 }
 
 function renderCatalogo() {
@@ -340,25 +429,49 @@ async function finalizarVenda() {
     return;
   }
 
+  const subtotal = carrinho.reduce((acc, i) => acc + i.preco_venda * i.quantidade, 0);
   const payload = {
     forma_pagamento: document.getElementById("forma-pagamento").value,
-    desconto: descontoEmReais(
-      carrinho.reduce((acc, i) => acc + i.preco_venda * i.quantidade, 0)
-    ),
+    desconto: descontoEmReais(subtotal),
     itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+    client_id:
+      (crypto.randomUUID && crypto.randomUUID()) ||
+      `venda-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    data_hora: new Date().toISOString(),
   };
+  const totalLocal = Math.max(0, subtotal - payload.desconto);
 
-  const res = await apiFetch("/vendas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-
-  if (!res.ok) {
-    somErro();
-    msg.classList.add("erro");
-    msg.textContent = data.detail || "Erro ao registrar venda.";
+  let data = null;
+  try {
+    const res = await apiFetch("/vendas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      somErro();
+      msg.classList.add("erro");
+      msg.textContent = data.detail || "Erro ao registrar venda.";
+      return;
+    }
+  } catch (e) {
+    // Sem internet: guarda a venda no aparelho e baixa o estoque local.
+    const fila = filaVendas();
+    fila.push(payload);
+    salvarFilaVendas(fila);
+    for (const item of payload.itens) {
+      const prod = produtos.find((p) => p.id === item.produto_id);
+      if (prod) prod.estoque_atual -= item.quantidade;
+    }
+    localStorage.setItem(CHAVE_PRODUTOS_CACHE, JSON.stringify(produtos));
+    somVenda();
+    carrinho = [];
+    document.getElementById("desconto-input").value = "0";
+    renderCarrinho();
+    renderCatalogo();
+    renderEstoque();
+    msg.textContent = `Venda offline registrada (${fmtBRL(totalLocal)}). Será enviada quando a internet voltar.`;
     return;
   }
   somVenda();
@@ -497,16 +610,26 @@ async function iniciar() {
   try {
     const res = await fetch("/auth/config");
     authConfig = await res.json();
+    localStorage.setItem("homa-prime-auth-config", JSON.stringify(authConfig));
   } catch (e) {
-    authConfig = null;
+    // Offline: usa a configuracao guardada da ultima vez.
+    try {
+      authConfig = JSON.parse(localStorage.getItem("homa-prime-auth-config") || "null");
+    } catch (erro) {
+      authConfig = null;
+    }
   }
   atualizarTopbarLogin();
-  if (supabaseAtivo() && !(await garantirSessao())) {
+  atualizarStatusConexao();
+  // Offline com sessao ja feita neste aparelho: entra direto no caixa.
+  const offlineComSessao = !navigator.onLine && sessao && sessao.access_token;
+  if (supabaseAtivo() && !offlineComSessao && !(await garantirSessao())) {
     mostrarLogin();
     return;
   }
   esconderLogin();
   await carregarProdutos();
+  sincronizarVendasOffline();
 }
 
 // ---- Balanco do dia em PDF / JPEG (gerado no navegador) ----
@@ -682,6 +805,7 @@ setInterval(async () => {
   if (document.visibilityState !== "visible") return;
   if (!document.getElementById("login-screen").hidden) return;
   try {
+    await sincronizarVendasOffline();
     await carregarProdutos();
     if (document.getElementById("tab-balanco").classList.contains("active")) {
       await carregarBalanco();
