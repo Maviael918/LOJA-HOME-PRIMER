@@ -102,6 +102,7 @@ async def exigir_login(request: Request, call_next):
         return JSONResponse(
             status_code=401,
             content={"detail": "Login necessário."},
+            headers={"X-Debug-Path": caminho},
         )
 
     if not APP_PASSWORD:
