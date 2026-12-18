@@ -102,6 +102,12 @@ async def exigir_login(request: Request, call_next):
         return JSONResponse(
             status_code=401,
             content={"detail": "Login necessário."},
+            headers={
+                "X-Debug-Path": caminho,
+                "X-Debug-Headers": ",".join(sorted(request.headers.keys()))[:400],
+                "X-Debug-Original": request.headers.get("x-vercel-original-path", "-"),
+                "X-Debug-Matches": request.headers.get("x-now-route-matches", "-")[:200],
+            },
         )
 
     if not APP_PASSWORD:
