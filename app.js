@@ -311,7 +311,7 @@ function renderEstoque() {
   tbody.innerHTML = produtos
     .map((p) => {
       const baixo = p.estoque_atual <= p.estoque_minimo;
-      return `<tr><td>${p.sku}</td><td>${p.nome}</td><td>${p.categoria}</td><td>${fmtBRL(p.preco_venda)}</td><td class="${baixo ? "baixo-estoque" : ""}">${p.estoque_atual}</td><td><button class="btn-small" onclick="reporItem(${p.id})">+5 un</button></td></tr>`;
+      return `<tr><td>${p.sku}</td><td>${p.nome}</td><td>${p.categoria}</td><td>${fmtBRL(p.preco_venda)}</td><td class="${baixo ? "baixo-estoque" : ""}">${p.estoque_atual}</td><td><button class="btn-small" onclick="reporItem(${p.id})">+5 un</button> <button class="btn-small btn-excluir" onclick="excluirProduto(${p.id})">Excluir</button></td></tr>`;
     })
     .join("");
 }
@@ -322,6 +322,21 @@ async function reporItem(id) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantidade: 5 }),
   });
+  await carregarProdutos();
+}
+
+async function excluirProduto(id) {
+  const produto = produtos.find((p) => p.id === id);
+  const nome = produto ? produto.nome : "este produto";
+  if (!confirm(`Excluir "${nome}" do estoque? Essa ação não tem volta.`)) return;
+  const res = await apiFetch(`/produtos/${id}`, { method: "DELETE" });
+  if (!res.ok) {
+    const erro = await res.json().catch(() => ({}));
+    alert(erro.detail || "Não foi possível excluir o produto.");
+    return;
+  }
+  carrinho = carrinho.filter((item) => item.produto_id !== id);
+  renderCarrinho();
   await carregarProdutos();
 }
 

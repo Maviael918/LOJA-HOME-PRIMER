@@ -281,6 +281,11 @@ body {
   cursor: pointer;
 }
 
+.btn-excluir {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .feedback {
   min-height: 20px;
   font-size: 0.9rem;

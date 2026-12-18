@@ -256,6 +256,21 @@ def repor_estoque(produto_id: int, entrada: ReposicaoInput, db: Session = Depend
     return produto
 
 
+@app.delete("/produtos/{produto_id}")
+def excluir_produto(produto_id: int, db: Session = Depends(get_db)):
+    produto = db.query(Produto).filter(Produto.id == produto_id).first()
+    if not produto:
+        raise HTTPException(status_code=404, detail="Produto não encontrado.")
+    if db.query(ItemVenda).filter(ItemVenda.produto_id == produto_id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="Este produto já tem vendas registradas e não pode ser excluído, para não apagar o histórico do balanço.",
+        )
+    db.delete(produto)
+    db.commit()
+    return {"ok": True}
+
+
 @app.get("/vendas")
 def listar_vendas(db: Session = Depends(get_db)):
     vendas = db.query(Venda).order_by(Venda.id.desc()).all()
