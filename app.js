@@ -1,6 +1,171 @@
 let produtos = [];
 let carrinho = [];
 
+// ---- Login via Supabase Auth -------------------------------------------
+// Se o backend tiver SUPABASE_URL/SUPABASE_ANON_KEY, /auth/config devolve
+// os valores (publicos) e a tela de login aparece. Sem isso, o sistema
+// funciona como antes, sem tela de login.
+let authConfig = null;
+const CHAVE_SESSAO = "homa-prime-sessao";
+let sessao = null;
+try {
+  sessao = JSON.parse(localStorage.getItem(CHAVE_SESSAO) || "null");
+} catch (e) {
+  sessao = null;
+}
+
+const supabaseAtivo = () => Boolean(authConfig && authConfig.supabase_url);
+
+function salvarSessao(dados) {
+  sessao = {
+    access_token: dados.access_token,
+    refresh_token: dados.refresh_token,
+    // expires_at em segundos (epoch); renova um pouco antes de vencer.
+    expires_at: Math.floor(Date.now() / 1000) + (dados.expires_in || 3600),
+    email: (dados.user && dados.user.email) || (sessao && sessao.email) || "",
+  };
+  localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
+  atualizarTopbarLogin();
+}
+
+function limparSessao() {
+  sessao = null;
+  localStorage.removeItem(CHAVE_SESSAO);
+  atualizarTopbarLogin();
+}
+
+function sessaoValida() {
+  return Boolean(
+    sessao && sessao.access_token && sessao.expires_at > Date.now() / 1000 + 30
+  );
+}
+
+function atualizarTopbarLogin() {
+  const logado = supabaseAtivo() && sessao && sessao.access_token;
+  document.getElementById("btn-sair").hidden = !logado;
+  const elEmail = document.getElementById("usuario-logado");
+  elEmail.hidden = !logado;
+  elEmail.textContent = logado ? sessao.email || "" : "";
+}
+
+function mostrarLogin(mensagem) {
+  document.getElementById("login-screen").hidden = false;
+  if (mensagem) {
+    document.getElementById("mensagem-login").textContent = mensagem;
+  }
+}
+
+function esconderLogin() {
+  document.getElementById("login-screen").hidden = true;
+  document.getElementById("mensagem-login").textContent = "";
+}
+
+async function pedirToken(grantType, corpo) {
+  const res = await fetch(
+    `${authConfig.supabase_url}/auth/v1/token?grant_type=${grantType}`,
+    {
+      method: "POST",
+      headers: {
+        apikey: authConfig.supabase_anon_key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(corpo),
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    throw new Error(
+      data.error_description || data.msg || "E-mail ou senha inválidos."
+    );
+  }
+  salvarSessao(data);
+  return data;
+}
+
+async function renovarSessao() {
+  if (!supabaseAtivo() || !sessao || !sessao.refresh_token) return false;
+  try {
+    await pedirToken("refresh_token", { refresh_token: sessao.refresh_token });
+    return true;
+  } catch (e) {
+    limparSessao();
+    return false;
+  }
+}
+
+// Garante um access token valido, renovando se estiver perto de expirar.
+async function garantirSessao() {
+  if (!supabaseAtivo()) return true;
+  if (sessaoValida()) return true;
+  return renovarSessao();
+}
+
+// Fetch da API do sistema, ja com o Bearer token quando o login
+// Supabase esta ativo. Se vier 401, tenta renovar a sessao uma vez
+// e repete a chamada; se continuar 401, volta para a tela de login.
+async function apiFetch(url, opcoes = {}, tentarRenovar = true) {
+  const headers = { ...(opcoes.headers || {}) };
+  if (supabaseAtivo()) {
+    await garantirSessao();
+    if (sessao && sessao.access_token) {
+      headers["Authorization"] = `Bearer ${sessao.access_token}`;
+    }
+  }
+  const res = await fetch(url, { ...opcoes, headers });
+  if (res.status === 401 && supabaseAtivo()) {
+    if (tentarRenovar && (await renovarSessao())) {
+      return apiFetch(url, opcoes, false);
+    }
+    limparSessao();
+    mostrarLogin("Sua sessão expirou. Entre novamente.");
+  }
+  return res;
+}
+
+async function fazerLogin(e) {
+  e.preventDefault();
+  const msg = document.getElementById("mensagem-login");
+  const btn = document.getElementById("btn-login");
+  msg.textContent = "";
+  btn.disabled = true;
+  try {
+    await pedirToken("password", {
+      email: document.getElementById("login-email").value.trim(),
+      password: document.getElementById("login-senha").value,
+    });
+    document.getElementById("login-senha").value = "";
+    esconderLogin();
+    await carregarProdutos();
+  } catch (erro) {
+    msg.textContent = erro.message || "Não foi possível entrar.";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function fazerLogout() {
+  if (supabaseAtivo() && sessao && sessao.access_token) {
+    try {
+      await fetch(`${authConfig.supabase_url}/auth/v1/logout`, {
+        method: "POST",
+        headers: {
+          apikey: authConfig.supabase_anon_key,
+          Authorization: `Bearer ${sessao.access_token}`,
+        },
+      });
+    } catch (e) {
+      // Mesmo sem rede, limpa a sessao local.
+    }
+  }
+  limparSessao();
+  carrinho = [];
+  produtos = [];
+  renderCarrinho();
+  renderCatalogo();
+  renderEstoque();
+  mostrarLogin();
+}
+
 const fmtBRL = (v) =>
   Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -25,7 +190,8 @@ function trocarAba(tabName) {
 }
 
 async function carregarProdutos() {
-  const res = await fetch("/produtos");
+  const res = await apiFetch("/produtos");
+  if (!res.ok) return; // 401 ja volta para a tela de login no apiFetch
   produtos = await res.json();
   renderCatalogo();
   renderEstoque();
@@ -120,7 +286,7 @@ async function finalizarVenda() {
     itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
   };
 
-  const res = await fetch("/vendas", {
+  const res = await apiFetch("/vendas", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -151,7 +317,7 @@ function renderEstoque() {
 }
 
 async function reporItem(id) {
-  await fetch(`/produtos/${id}/repor`, {
+  await apiFetch(`/produtos/${id}/repor`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quantidade: 5 }),
@@ -171,7 +337,7 @@ async function cadastrarProduto(e) {
     estoque_minimo: 3,
   };
 
-  const res = await fetch("/produtos", {
+  const res = await apiFetch("/produtos", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -184,9 +350,10 @@ async function cadastrarProduto(e) {
 
 async function carregarBalanco() {
   const [resBalanco, resVendas] = await Promise.all([
-    fetch("/balanco/semanal"),
-    fetch("/vendas"),
+    apiFetch("/balanco/semanal"),
+    apiFetch("/vendas"),
   ]);
+  if (!resBalanco.ok || !resVendas.ok) return;
   const balanco = await resBalanco.json();
   const vendas = await resVendas.json();
 
@@ -233,9 +400,27 @@ document.getElementById("busca-produto").addEventListener("input", renderCatalog
 document.getElementById("desconto-input").addEventListener("input", atualizarTotais);
 document.getElementById("btn-finalizar-venda").addEventListener("click", finalizarVenda);
 document.getElementById("form-produto").addEventListener("submit", cadastrarProduto);
+document.getElementById("form-login").addEventListener("submit", fazerLogin);
+document.getElementById("btn-sair").addEventListener("click", fazerLogout);
 
-carregarProdutos();
-renderCarrinho();
+async function iniciar() {
+  renderCarrinho();
+  try {
+    const res = await fetch("/auth/config");
+    authConfig = await res.json();
+  } catch (e) {
+    authConfig = null;
+  }
+  atualizarTopbarLogin();
+  if (supabaseAtivo() && !(await garantirSessao())) {
+    mostrarLogin();
+    return;
+  }
+  esconderLogin();
+  await carregarProdutos();
+}
+
+iniciar();
 
 // Interacao constante com o banco: a cada 15 segundos a tela busca
 // os dados mais recentes (estoque, produtos e, se estiver aberta, o
@@ -243,6 +428,7 @@ renderCarrinho();
 // venda feita em outro aparelho aparece aqui sozinha.
 setInterval(async () => {
   if (document.visibilityState !== "visible") return;
+  if (!document.getElementById("login-screen").hidden) return;
   try {
     await carregarProdutos();
     if (document.getElementById("tab-balanco").classList.contains("active")) {

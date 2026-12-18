@@ -1,6 +1,11 @@
+import asyncio
 import base64
+import hashlib
 import os
 import secrets
+import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List
@@ -18,15 +23,84 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="HOMA Prime - Sistema de Caixa, Estoque e Balanço")
 
-# Login simples para uso online: defina APP_PASSWORD no ambiente
-# (e opcionalmente APP_USER). Sem APP_PASSWORD, nao pede login,
-# o que facilita testar no computador.
+# Login das pessoas:
+# 1) Supabase Auth (recomendado): defina SUPABASE_URL e SUPABASE_ANON_KEY.
+#    Os usuarios sao criados no painel do Supabase, em
+#    Authentication > Users (e-mail + senha). A anon key e publica;
+#    NUNCA use a service_role aqui.
+# 2) Sem SUPABASE_*, cai para o login simples antigo: APP_PASSWORD
+#    (e opcionalmente APP_USER). Sem APP_PASSWORD, nao pede login,
+#    o que facilita testar no computador.
 APP_USER = os.getenv("APP_USER", "loja")
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+SUPABASE_AUTH_ATIVO = bool(SUPABASE_URL and SUPABASE_ANON_KEY)
+
+# Rotas que nao exigem token quando o Supabase Auth esta ativo:
+# a interface e os arquivos dela precisam carregar para a tela de
+# login aparecer. Todo o resto (API) exige Bearer token valido.
+ROTAS_PUBLICAS = {"/", "/style.css", "/app.js", "/auth/config", "/favicon.ico"}
+
+# Cache simples de tokens ja validados (hash do token -> instante em
+# que a validacao expira), para nao chamar o Supabase a cada request
+# do polling de 15 segundos da tela.
+_cache_tokens: dict = {}
+_CACHE_TOKEN_SEGUNDOS = 60
+
+
+def _validar_token_supabase(token: str) -> bool:
+    """Confere o access token no Supabase Auth (GET /auth/v1/user)."""
+    if not token:
+        return False
+    chave = hashlib.sha256(token.encode()).hexdigest()
+    agora = time.time()
+    if _cache_tokens.get(chave, 0) > agora:
+        return True
+    requisicao = urllib.request.Request(
+        f"{SUPABASE_URL}/auth/v1/user",
+        headers={
+            "apikey": SUPABASE_ANON_KEY,
+            "Authorization": f"Bearer {token}",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(requisicao, timeout=5) as resposta:
+            if resposta.status != 200:
+                return False
+    except Exception:
+        # Token invalido/expirado (HTTPError) ou Supabase inacessivel:
+        # nos dois casos, nao autoriza.
+        return False
+    # Limpeza oportunista para o cache nao crescer sem limite.
+    for k in [k for k, expira in _cache_tokens.items() if expira <= agora]:
+        del _cache_tokens[k]
+    _cache_tokens[chave] = agora + _CACHE_TOKEN_SEGUNDOS
+    return True
 
 
 @app.middleware("http")
 async def exigir_login(request: Request, call_next):
+    caminho = request.url.path
+
+    # A configuracao publica do login e sempre acessivel.
+    if caminho == "/auth/config":
+        return await call_next(request)
+
+    if SUPABASE_AUTH_ATIVO:
+        if caminho in ROTAS_PUBLICAS:
+            return await call_next(request)
+        cabecalho = request.headers.get("authorization", "")
+        token = cabecalho[7:].strip() if cabecalho.startswith("Bearer ") else ""
+        # urllib e bloqueante: valida fora do event loop.
+        if token and await asyncio.to_thread(_validar_token_supabase, token):
+            return await call_next(request)
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Login necessário."},
+        )
+
     if not APP_PASSWORD:
         return await call_next(request)
     cabecalho = request.headers.get("authorization", "")
@@ -110,6 +184,19 @@ def servir_css():
 @app.get("/app.js")
 def servir_js():
     return FileResponse(BASE_DIR / "app.js")
+
+
+@app.get("/auth/config")
+def auth_config():
+    """Configuracao publica do login para o front-end.
+
+    A URL do projeto e a anon key sao publicas (a seguranca vem do
+    login no Supabase Auth e do RLS fechado). Sem SUPABASE_* no
+    ambiente, retorna nulls e o front nao mostra tela de login.
+    """
+    if not SUPABASE_AUTH_ATIVO:
+        return {"supabase_url": None, "supabase_anon_key": None}
+    return {"supabase_url": SUPABASE_URL, "supabase_anon_key": SUPABASE_ANON_KEY}
 
 
 @app.get("/produtos")

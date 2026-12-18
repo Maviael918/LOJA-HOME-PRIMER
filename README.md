@@ -16,6 +16,32 @@ Sistema de caixa (PDV), estoque e balanço semanal da Loja HOMA Prime.
 
 Sem `DATABASE_URL`, o sistema usa SQLite local, o que serve para testar no computador.
 
+## Login (Supabase Auth)
+
+O login das pessoas e feito pelo **Supabase Authentication** (e-mail + senha),
+para poder adicionar novos usuarios sem mexer no codigo:
+
+1. No Supabase, va em **Authentication > Users > Add user** e crie cada
+   usuario com e-mail e senha (marque para confirmar o e-mail automaticamente,
+   se a opcao aparecer). Para ninguem se cadastrar sozinho, deixe o cadastro
+   publico desativado em **Authentication > Sign In / Providers** (desative
+   "Allow new users to sign up"), se estiver disponivel no seu plano.
+2. No Supabase, em **Settings > API**, copie a **Project URL** e a chave
+   **anon/publishable**.
+3. Cadastre no ambiente (Vercel/Render ou `.env` local):
+   - `SUPABASE_URL` = a Project URL (ex.: `https://SEU-PROJETO.supabase.co`)
+   - `SUPABASE_ANON_KEY` = a chave anon/publishable (ela e publica; **nunca**
+     use a `service_role` neste sistema)
+
+Com as duas variaveis definidas, o sistema mostra a tela de login e a API so
+responde para quem estiver logado (o backend valida o token no Supabase Auth).
+O banco continua sendo acessado direto pelo backend via `DATABASE_URL`, e o
+RLS das tabelas continua fechado, sem policies.
+
+Sem `SUPABASE_URL`/`SUPABASE_ANON_KEY`, vale o login simples antigo
+(`APP_USER`/`APP_PASSWORD`); sem `APP_PASSWORD`, nao pede login, o que serve
+para testar no computador.
+
 ## Como rodar
 
 ```bash
@@ -29,10 +55,10 @@ Depois abra http://127.0.0.1:8000 no navegador.
 
 O projeto ja vem preparado para deploy:
 
-- **Vercel**: importe o repositorio e cadastre as variaveis `DATABASE_URL`, `APP_USER` e `APP_PASSWORD` no painel do projeto. A configuracao esta em `vercel.json` + `api/index.py`.
-- **Render**: crie um Blueprint a partir do repositorio (`render.yaml`) e preencha `DATABASE_URL` e `APP_PASSWORD` quando ele pedir.
+- **Vercel**: importe o repositorio e cadastre as variaveis `DATABASE_URL`, `SUPABASE_URL` e `SUPABASE_ANON_KEY` no painel do projeto. A configuracao esta em `vercel.json` + `api/index.py`.
+- **Render**: crie um Blueprint a partir do repositorio (`render.yaml`) e preencha `DATABASE_URL`, `SUPABASE_URL` e `SUPABASE_ANON_KEY` quando ele pedir.
 
-Em producao, `APP_PASSWORD` e obrigatoria: sem ela, qualquer pessoa com o link acessa o caixa, o estoque e o balanco. Com ela, o navegador pede usuario (`APP_USER`, padrao `loja`) e senha.
+Em producao, o login e obrigatorio: cadastre `SUPABASE_URL` e `SUPABASE_ANON_KEY` e crie os usuarios no Supabase (veja a secao Login acima). Sem login configurado, qualquer pessoa com o link acessa o caixa, o estoque e o balanco.
 
 ## Estrutura
 

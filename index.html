@@ -7,6 +7,19 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div id="login-screen" class="login-screen" hidden>
+    <form id="form-login" class="card login-card">
+      <h1>HOMA Prime</h1>
+      <p class="login-sub">Entre com o e-mail e a senha cadastrados no Supabase.</p>
+      <label for="login-email">E-mail</label>
+      <input type="email" id="login-email" autocomplete="username" required />
+      <label for="login-senha">Senha</label>
+      <input type="password" id="login-senha" autocomplete="current-password" required />
+      <button type="submit" id="btn-login" class="btn-gold">Entrar</button>
+      <p id="mensagem-login" class="feedback erro"></p>
+    </form>
+  </div>
+
   <div class="layout">
     <aside class="sidebar">
       <div class="brand">
@@ -28,7 +41,11 @@
     <main class="content">
       <header class="topbar">
         <h1 id="page-title">Frente de Caixa (PDV)</h1>
-        <span id="status-api" class="badge">Conectado</span>
+        <div class="topbar-acoes">
+          <span id="usuario-logado" class="produto-estoque" hidden></span>
+          <span id="status-api" class="badge">Conectado</span>
+          <button id="btn-sair" class="btn-small" hidden>Sair</button>
+        </div>
       </header>
 
       <section id="tab-pdv" class="tab-panel active pdv-grid">

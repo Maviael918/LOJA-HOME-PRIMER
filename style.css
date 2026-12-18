@@ -371,6 +371,69 @@ th, td {
   gap: 10px;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.topbar-acoes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.login-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 20px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.login-card h1 {
+  color: var(--gold-light);
+  text-align: center;
+}
+
+.login-sub {
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.login-card label {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.login-card input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.login-card .btn-gold {
+  margin-top: 8px;
+}
+
+.login-card .feedback {
+  text-align: center;
+}
+
 @media (max-width: 900px) {
   .layout {
     flex-direction: column;
