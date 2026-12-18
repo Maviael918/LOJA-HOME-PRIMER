@@ -1,5 +1,6 @@
 import os
 from datetime import datetime
+from urllib.parse import urlparse, urlunparse
 
 from dotenv import load_dotenv
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, create_engine
@@ -15,6 +16,17 @@ if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
 elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
+
+# O pooler do Supabase exige o usuario no formato postgres.<ref-do-projeto>.
+# Se a DATABASE_URL veio so com "postgres", completamos com o ref tirado
+# da SUPABASE_URL (https://<ref>.supabase.co).
+if "pooler.supabase.com" in DATABASE_URL:
+    _partes = urlparse(DATABASE_URL)
+    _supabase_url = os.getenv("SUPABASE_URL", "")
+    _ref = urlparse(_supabase_url).hostname.split(".")[0] if _supabase_url else ""
+    if _partes.username == "postgres" and _ref:
+        _netloc = _partes.netloc.replace("postgres:", f"postgres.{_ref}:", 1)
+        DATABASE_URL = urlunparse(_partes._replace(netloc=_netloc))
 
 if DATABASE_URL.startswith("sqlite"):
     engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
